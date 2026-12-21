@@ -1,5 +1,29 @@
 
 
+## [3.4.1](https://github.com/DanielAraldi/react-native-blur-view/compare/v3.4.0...v3.4.1) (2026-12-21)
+
+* **example:** add Style and Bottom Tabs screens ([0cb6532](https://github.com/DanielAraldi/react-native-blur-view/commit/0cb6532c65b220653f8fdad6a612b7f9c11e2798))
+
+### 🐛 Bug Fixes
+
+* **android:** step the progressive blur radius instead of cross-fading ([6827ad4](https://github.com/DanielAraldi/react-native-blur-view/commit/6827ad421e14e8f7b43cfc7c5a509a7dcf8d4038))
+* apply `style` once on Android and resolve late `BlurTarget` ([9d1788e](https://github.com/DanielAraldi/react-native-blur-view/commit/9d1788e9d9b00ea7144fbab290123087e226be51))
+* **ios:** guard the private blur radius key ([04ecf3c](https://github.com/DanielAraldi/react-native-blur-view/commit/04ecf3cdc2c5e604a35693f8e1406e871d4db30f))
+* **ios:** keep VibrancyView children in place with reduce transparency ([7fd6819](https://github.com/DanielAraldi/react-native-blur-view/commit/7fd6819305c7372c5e16ba86fc1498d638ebff53))
+* **ios:** send view props to the BlurView container ([0981de1](https://github.com/DanielAraldi/react-native-blur-view/commit/0981de1b595613df7896e9006cfc836c23f3fa08))
+* **ios:** step the progressive blur radius and mask each blur layer ([9fa51c3](https://github.com/DanielAraldi/react-native-blur-view/commit/9fa51c3c5ad8ee8cbadb39217ccd016c15de939e))
+
+### ⚡ Performance
+
+* **android:** stop rebuilding the blur controller on prop changes ([596f115](https://github.com/DanielAraldi/react-native-blur-view/commit/596f1151f0db45f46d8109966b8b0e88d21c8fb3))
+
+### 📝 Documentation
+
+* add requirements documentation ([ee0d81c](https://github.com/DanielAraldi/react-native-blur-view/commit/ee0d81ccbfa416c29e5d243282f4e709ee91fbac))
+* describe radius overlay scaling and downscaleFactor range ([586c8ec](https://github.com/DanielAraldi/react-native-blur-view/commit/586c8ec9bd8900f053058b51d614d1bcc66503b2))
+* remove duplicated texts ([7e885e4](https://github.com/DanielAraldi/react-native-blur-view/commit/7e885e4d72a0794cb8a4ec2fb370498d521cc235))
+* update documentation about blurs views, progressive blur and vibrancies views ([52abfae](https://github.com/DanielAraldi/react-native-blur-view/commit/52abfaed3d990fe4c662edd06fc0f8b72527a295))
+
 ## [3.4.0](https://github.com/DanielAraldi/react-native-blur-view/compare/v3.3.0...v3.4.0) (2026-11-17)
 
 * **example:** update react native version of the example App ([44f7da2](https://github.com/DanielAraldi/react-native-blur-view/commit/44f7da297ad024f4ab6281cae15213a906df97a3))
