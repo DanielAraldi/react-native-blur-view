@@ -33,7 +33,7 @@ export function ProgressiveBlur() {
         radius={50}
         type="regular"
         style={StyleSheet.absoluteFill}
-        pointerEvents="none"
+        pointerEvents="box-none"
       >
         <View style={styles.content}>
           <DirectionPicker

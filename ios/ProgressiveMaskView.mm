@@ -2,6 +2,7 @@
 #import <React/RCTViewComponentView.h>
 
 #import "BlurUtils.h"
+#import "BlurView.h"
 
 #import <React/RCTConversions.h>
 #import <react/renderer/components/BlurViewSpec/ComponentDescriptors.h>
@@ -24,7 +25,18 @@ static const NSInteger kProgressiveMaskSteps = 16;
 
 @end
 
-@implementation ProgressiveMaskView
+@implementation ProgressiveMaskView {
+  // While `updateProps:oldProps:` runs, the setters only mark the gradient as
+  // dirty, so it is rebuilt once when `offset` and `fadeStart` change together.
+  BOOL _isUpdatingProps;
+  BOOL _needsGradientUpdate;
+
+  NSHashTable<BlurView *> *_blurViews;
+  NSArray *_maskColors;
+  NSArray<NSNumber *> *_maskLocations;
+  CGPoint _maskStartPoint;
+  CGPoint _maskEndPoint;
+}
 
 + (ComponentDescriptorProvider)componentDescriptorProvider {
   return concreteComponentDescriptorProvider<
@@ -37,8 +49,10 @@ static const NSInteger kProgressiveMaskSteps = 16;
         std::make_shared<const ProgressiveMaskViewProps>();
     _props = defaultProps;
 
-    self.direction = @"top";
-    self.offset = @1.0;
+    _direction = @"top";
+    _offset = @1.0;
+    _fadeStart = @0.0;
+    _blurViews = [NSHashTable weakObjectsHashTable];
 
     self.contentView = [[UIView alloc] initWithFrame:self.bounds];
     self.contentView.autoresizingMask =
@@ -64,6 +78,8 @@ static const NSInteger kProgressiveMaskSteps = 16;
   const auto &newViewProps =
       *std::static_pointer_cast<ProgressiveMaskViewProps const>(props);
 
+  _isUpdatingProps = YES;
+
   if (oldViewProps.direction != newViewProps.direction) {
     NSString *direction =
         [NSString stringWithUTF8String:newViewProps.direction.c_str()];
@@ -73,6 +89,18 @@ static const NSInteger kProgressiveMaskSteps = 16;
   if (oldViewProps.offset != newViewProps.offset) {
     NSNumber *offset = [NSNumber numberWithDouble:newViewProps.offset];
     [self setOffset:offset];
+  }
+
+  if (oldViewProps.fadeStart != newViewProps.fadeStart) {
+    NSNumber *fadeStart = [NSNumber numberWithDouble:newViewProps.fadeStart];
+    [self setFadeStart:fadeStart];
+  }
+
+  _isUpdatingProps = NO;
+
+  if (_needsGradientUpdate) {
+    _needsGradientUpdate = NO;
+    [self updateGradient];
   }
 
   [super updateProps:props oldProps:oldProps];
@@ -94,6 +122,8 @@ static const NSInteger kProgressiveMaskSteps = 16;
   }
 
   CGFloat offset = self.offset.doubleValue;
+  CGFloat start = MIN(self.fadeStart.doubleValue, offset);
+  CGFloat range = offset - start;
   NSMutableArray *colors = [NSMutableArray array];
   NSMutableArray<NSNumber *> *locations = [NSMutableArray array];
 
@@ -109,7 +139,7 @@ static const NSInteger kProgressiveMaskSteps = 16;
 
       [colors addObject:(__bridge id)[UIColor colorWithWhite:0.0 alpha:alpha]
                             .CGColor];
-      [locations addObject:@(progress * offset)];
+      [locations addObject:@(start + progress * range)];
     }
 
     if (offset < 1.0) {
@@ -125,6 +155,63 @@ static const NSInteger kProgressiveMaskSteps = 16;
   self.gradientLayer.colors = colors;
   self.gradientLayer.locations = locations;
   [CATransaction commit];
+
+  _maskColors = colors;
+  _maskLocations = locations;
+  _maskStartPoint = startPoint;
+  _maskEndPoint = endPoint;
+
+  // With an `offset` of `0` nothing is visible: hide the content instead of
+  // drawing a blur and masking it out completely.
+  self.contentView.hidden = offset <= 0.0;
+
+  for (BlurView *blurView in _blurViews) {
+    [self applyMaskToBlurView:blurView];
+  }
+}
+
+- (void)setNeedsGradientUpdate {
+  if (_isUpdatingProps) {
+    _needsGradientUpdate = YES;
+  } else {
+    [self updateGradient];
+  }
+}
+
+- (void)applyMaskToBlurView:(BlurView *)blurView {
+  [blurView setMaskColors:_maskColors
+                locations:_maskLocations
+               startPoint:_maskStartPoint
+                 endPoint:_maskEndPoint];
+}
+
+- (void)updateMaskMode {
+  // The blurs mask themselves, so the content mask is only needed when no
+  // blur is registered (e.g. content that is not a `BlurView`).
+  self.contentView.layer.mask = _blurViews.count > 0 ? nil : self.gradientLayer;
+}
+
+- (void)registerBlurView:(BlurView *)blurView {
+  if (!blurView || [_blurViews containsObject:blurView]) {
+    return;
+  }
+
+  [_blurViews addObject:blurView];
+  [self applyMaskToBlurView:blurView];
+  [self updateMaskMode];
+}
+
+- (void)unregisterBlurView:(BlurView *)blurView {
+  if (!blurView || ![_blurViews containsObject:blurView]) {
+    return;
+  }
+
+  [_blurViews removeObject:blurView];
+  [blurView setMaskColors:nil
+                locations:nil
+               startPoint:CGPointZero
+                 endPoint:CGPointZero];
+  [self updateMaskMode];
 }
 
 - (void)mountChildComponentView:
@@ -170,7 +257,7 @@ Class<RCTComponentViewProtocol> ProgressiveMaskViewCls(void) {
   NSString *normalized = [BlurUtils progressiveDirection:direction];
   if (![self.direction isEqualToString:normalized]) {
     _direction = normalized;
-    [self updateGradient];
+    [self setNeedsGradientUpdate];
   }
 }
 
@@ -178,7 +265,15 @@ Class<RCTComponentViewProtocol> ProgressiveMaskViewCls(void) {
   NSNumber *clipped = [BlurUtils clipOffset:offset];
   if (![self.offset isEqualToNumber:clipped]) {
     _offset = clipped;
-    [self updateGradient];
+    [self setNeedsGradientUpdate];
+  }
+}
+
+- (void)setFadeStart:(NSNumber *)fadeStart {
+  NSNumber *clipped = [BlurUtils clipFadeStart:fadeStart];
+  if (![self.fadeStart isEqualToNumber:clipped]) {
+    _fadeStart = clipped;
+    [self setNeedsGradientUpdate];
   }
 }
 

@@ -7,12 +7,12 @@ import type { ProgressiveBlurViewProps } from './@types';
 import { globalStyles } from './styles';
 
 /**
- * Number of stacked blur layers used on Android. Each layer blurs with a
- * higher radius and covers a smaller band near the `direction` edge, so the
- * radius rises gradually instead of cross-fading a sharp and a fully blurred
- * image. Every layer captures the target, so the cost grows with this value.
+ * Number of stacked blur layers. Each layer blurs with a higher radius and
+ * covers a smaller band near the `direction` edge, so the radius rises
+ * gradually instead of cross-fading a sharp and a fully blurred image. Every
+ * layer renders its own blur, so the cost grows with this value.
  */
-const ANDROID_LAYERS = 4;
+const LAYERS = 4;
 
 /**
  * @description The `ProgressiveBlurView` component is a React Native component
@@ -73,64 +73,65 @@ export const ProgressiveBlurView = forwardRef<View, ProgressiveBlurViewProps>(
       ...rest
     } = props;
 
+    const isAndroid = Platform.OS === 'android';
+
+    // On iOS, each blur layer masks only its effect view, so a background
+    // color on it wouldn't fade. The overlay gets its own masked layer
+    // instead, which also keeps it from being stacked once per layer.
     const blurProps = {
       blurTarget,
       type,
       downscaleFactor,
       androidColor,
-      overlayColor,
+      overlayColor: isAndroid ? overlayColor : undefined,
       reducedTransparencyFallbackColor,
       style: globalStyles.absoluteFill,
     };
 
-    if (Platform.OS === 'android') {
-      const clippedOffset = Math.min(Math.max(offset, 0), 1);
+    const clippedOffset = Math.min(Math.max(offset, 0), 1);
 
-      const layers = Array.from({ length: ANDROID_LAYERS }, (_, index) => {
-        const level = index + 1;
-        const fadeStart =
-          (clippedOffset * (ANDROID_LAYERS - level)) / ANDROID_LAYERS;
-        const layerOffset =
-          (clippedOffset * (ANDROID_LAYERS - level + 1)) / ANDROID_LAYERS;
-
-        return (
-          <ProgressiveMask
-            key={level}
-            ref={index === 0 ? ref : undefined}
-            direction={direction}
-            offset={layerOffset}
-            fadeStart={fadeStart}
-            style={globalStyles.absoluteFill}
-            {...(index === 0 ? rest : undefined)}
-          >
-            <BlurView
-              {...blurProps}
-              radius={(radius * level) / ANDROID_LAYERS}
-            />
-          </ProgressiveMask>
-        );
-      });
+    const layers = Array.from({ length: LAYERS }, (_, index) => {
+      const level = index + 1;
+      const fadeStart = (clippedOffset * (LAYERS - level)) / LAYERS;
+      const layerOffset = (clippedOffset * (LAYERS - level + 1)) / LAYERS;
+      const isFirst = index === 0;
 
       return (
-        <View style={[globalStyles.container, style]}>
-          {layers}
-
-          {children}
-        </View>
+        <ProgressiveMask
+          key={level}
+          ref={isFirst ? ref : undefined}
+          direction={direction}
+          offset={layerOffset}
+          fadeStart={fadeStart}
+          style={globalStyles.absoluteFill}
+          {...(isAndroid && isFirst ? rest : undefined)}
+        >
+          <BlurView {...blurProps} radius={(radius * level) / LAYERS} />
+        </ProgressiveMask>
       );
-    }
+    });
 
     return (
-      <View style={[globalStyles.container, style]}>
-        <ProgressiveMask
-          ref={ref}
-          direction={direction}
-          offset={offset}
-          style={globalStyles.absoluteFill}
-          {...rest}
-        >
-          <BlurView {...blurProps} radius={radius} />
-        </ProgressiveMask>
+      <View
+        style={[globalStyles.container, style]}
+        {...(isAndroid ? undefined : rest)}
+      >
+        {layers}
+
+        {!isAndroid && overlayColor !== undefined && (
+          <ProgressiveMask
+            direction={direction}
+            offset={clippedOffset}
+            style={globalStyles.absoluteFill}
+          >
+            <View
+              style={[
+                globalStyles.absoluteFill,
+                { backgroundColor: overlayColor },
+              ]}
+            />
+          </ProgressiveMask>
+        )}
 
         {children}
       </View>

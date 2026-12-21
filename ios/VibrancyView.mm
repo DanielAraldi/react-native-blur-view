@@ -19,23 +19,15 @@ using namespace facebook::react;
 @end
 
 @implementation VibrancyView {
-  UIView *_view;
+  // While `updateProps:oldProps:` runs, the setters only mark what changed, so
+  // the effect is rebuilt once even when several props change together.
+  BOOL _isUpdatingProps;
+  BOOL _needsVibrancyEffectUpdate;
+  BOOL _needsFallbackViewUpdate;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider {
   return concreteComponentDescriptorProvider<VibrancyViewComponentDescriptor>();
-}
-
-- (instancetype)init {
-  if (self = [super init]) {
-    [[NSNotificationCenter defaultCenter]
-        addObserver:self
-           selector:@selector(reduceTransparencyStatusDidChange:)
-               name:UIAccessibilityReduceTransparencyStatusDidChangeNotification
-             object:nil];
-  }
-
-  return self;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -45,10 +37,10 @@ using namespace facebook::react;
     _props = defaultProps;
 
     self.clipsToBounds = YES;
-    self.overlayColor = @"light";
-    self.effectStyle = @"label";
-    self.reducedTransparencyFallbackColor = [UIColor whiteColor];
-    self.radius = @20;
+    _overlayColor = @"light";
+    _effectStyle = @"label";
+    _reducedTransparencyFallbackColor = [UIColor whiteColor];
+    _radius = @20;
 
     self.blurEffectView = [[UIVisualEffectView alloc] init];
     self.blurEffectView.autoresizingMask =
@@ -67,11 +59,16 @@ using namespace facebook::react;
     self.reducedTransparencyFallbackView.frame = frame;
     self.reducedTransparencyFallbackView.userInteractionEnabled = NO;
 
-    [self updateVibrancyEffect];
-    [self updateFallbackView];
-
     [self.blurEffectView.contentView addSubview:self.vibrancyEffectView];
     [self addSubview:self.blurEffectView];
+
+    [self updateFallbackView];
+
+    [[NSNotificationCenter defaultCenter]
+        addObserver:self
+           selector:@selector(reduceTransparencyStatusDidChange:)
+               name:UIAccessibilityReduceTransparencyStatusDidChangeNotification
+             object:nil];
 
     [[NSNotificationCenter defaultCenter]
         addObserver:self
@@ -89,6 +86,8 @@ using namespace facebook::react;
       *std::static_pointer_cast<VibrancyViewProps const>(_props);
   const auto &newViewProps =
       *std::static_pointer_cast<VibrancyViewProps const>(props);
+
+  _isUpdatingProps = YES;
 
   if (oldViewProps.radius != newViewProps.radius) {
     NSNumber *radius = [NSNumber numberWithDouble:newViewProps.radius];
@@ -114,7 +113,46 @@ using namespace facebook::react;
     [self setReducedTransparencyFallbackColor:reducedTransparencyFallbackColor];
   }
 
+  _isUpdatingProps = NO;
+
+  // `updateFallbackView` also rebuilds the effect, so one call covers both.
+  if (_needsFallbackViewUpdate) {
+    _needsFallbackViewUpdate = NO;
+    _needsVibrancyEffectUpdate = NO;
+    [self updateFallbackView];
+  } else if (_needsVibrancyEffectUpdate) {
+    _needsVibrancyEffectUpdate = NO;
+    [self updateVibrancyEffect];
+  }
+
   [super updateProps:props oldProps:oldProps];
+}
+
+- (void)setNeedsVibrancyEffectUpdate {
+  if (_isUpdatingProps) {
+    _needsVibrancyEffectUpdate = YES;
+  } else {
+    [self updateVibrancyEffect];
+  }
+}
+
+- (void)setNeedsFallbackViewUpdate {
+  if (_isUpdatingProps) {
+    _needsFallbackViewUpdate = YES;
+  } else {
+    [self updateFallbackView];
+  }
+}
+
+/**
+ * Only a partial effect (`0 < radius < 100`) needs a paused animator. The
+ * animator is lost when the view leaves the window or the app goes to the
+ * background, so only then must the effect be rebuilt.
+ */
+- (BOOL)needsBlurAnimator {
+  CGFloat fraction = self.radius.doubleValue / 100.0;
+  return fraction > 0.0 && fraction < 1.0 &&
+         ![self isReduceTransparencyEnabled];
 }
 
 - (BOOL)isReduceTransparencyEnabled {
@@ -122,58 +160,31 @@ using namespace facebook::react;
          self.reducedTransparencyFallbackColor != NULL;
 }
 
-- (void)attachToVisualEffectView:(UIView *)subview {
-  if ([self isReduceTransparencyEnabled]) {
-    [self addSubview:subview];
-  } else {
-    [self.vibrancyEffectView.contentView addSubview:subview];
-  }
-}
-
 - (void)updateFallbackView {
-  if ([self isReduceTransparencyEnabled]) {
-    if (![self.subviews containsObject:self.reducedTransparencyFallbackView]) {
-      [self insertSubview:self.reducedTransparencyFallbackView atIndex:0];
-    }
-
-    if ([self.subviews containsObject:self.blurEffectView]) {
-      [self.blurEffectView removeFromSuperview];
-    }
-  } else {
-    if ([self.subviews containsObject:self.reducedTransparencyFallbackView]) {
-      [self.reducedTransparencyFallbackView removeFromSuperview];
-    }
-
-    if (![self.subviews containsObject:self.blurEffectView]) {
-      [self insertSubview:self.blurEffectView atIndex:0];
-    }
-  }
-
-  if ([self isReduceTransparencyEnabled]) {
-    for (UIView *subview in self.blurEffectView.contentView.subviews) {
-      [subview removeFromSuperview];
-      [self addSubview:subview];
-    }
-  } else {
-    for (UIView *subview in self.subviews) {
-      if (subview == self.blurEffectView)
-        continue;
-      if (subview == self.reducedTransparencyFallbackView)
-        continue;
-
-      [subview removeFromSuperview];
-      [self.blurEffectView.contentView addSubview:subview];
-    }
-  }
-
   self.reducedTransparencyFallbackView.backgroundColor =
       self.reducedTransparencyFallbackColor;
+
+  if ([self isReduceTransparencyEnabled]) {
+    if (self.reducedTransparencyFallbackView.superview != self) {
+      [self insertSubview:self.reducedTransparencyFallbackView atIndex:0];
+    }
+  } else {
+    [self.reducedTransparencyFallbackView removeFromSuperview];
+  }
+
+  [self updateVibrancyEffect];
 }
 
 - (void)updateVibrancyEffect {
   [self stopBlurAnimator];
   self.blurEffectView.effect = nil;
   self.vibrancyEffectView.effect = nil;
+
+  // With Reduce Transparency on, the effect views stay as plain containers
+  // over the fallback color.
+  if ([self isReduceTransparencyEnabled]) {
+    return;
+  }
 
   UIBlurEffectStyle blurEffectStyle =
       [BlurUtils blurEffectStyle:self.overlayColor];
@@ -197,6 +208,13 @@ using namespace facebook::react;
   }
 
   CGFloat fraction = self.radius.doubleValue / 100.0;
+
+  // The animator scales only the blur, not the vibrancy. Without this, a
+  // `radius` of `0` removes the blur but keeps the vibrancy tint.
+  if (fraction <= 0.0) {
+    return;
+  }
+
   if (fraction >= 1.0) {
     self.blurEffectView.effect = self.blurEffect;
     self.vibrancyEffectView.effect = self.vibrancyEffect;
@@ -234,6 +252,26 @@ using namespace facebook::react;
   self.blurAnimator = nil;
 }
 
+/**
+ * Rebuilds the effect on the next run loop, only when a partial effect lost
+ * its animator. The delay keeps the animator out of the transaction (e.g. a
+ * navigation transition) that triggered the call.
+ */
+- (void)scheduleBlurAnimatorRestore {
+  if (![self needsBlurAnimator] || self.blurAnimator) {
+    return;
+  }
+
+  __weak VibrancyView *weakSelf = self;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    VibrancyView *strongSelf = weakSelf;
+    if (strongSelf && strongSelf.window && !strongSelf.blurAnimator &&
+        [strongSelf needsBlurAnimator]) {
+      [strongSelf updateVibrancyEffect];
+    }
+  });
+}
+
 - (void)didMoveToWindow {
   [super didMoveToWindow];
 
@@ -242,21 +280,18 @@ using namespace facebook::react;
     return;
   }
 
-  // Defer to the next run loop so the animator is not created inside the
-  // transaction (e.g. a navigation transition) that inserted the view.
-  __weak VibrancyView *weakSelf = self;
-  dispatch_async(dispatch_get_main_queue(), ^{
-    VibrancyView *strongSelf = weakSelf;
-    if (strongSelf && strongSelf.window) {
-      [strongSelf updateVibrancyEffect];
-    }
-  });
+  [self scheduleBlurAnimatorRestore];
 }
 
 - (void)applicationWillEnterForeground:(__unused NSNotification *)notification {
-  if (self.window) {
-    [self updateVibrancyEffect];
+  if (!self.window) {
+    return;
   }
+
+  // Going to the background ends the paused animator, so a partial effect
+  // must be rebuilt. A full or empty effect needs no animator.
+  [self stopBlurAnimator];
+  [self scheduleBlurAnimatorRestore];
 }
 
 - (void)reduceTransparencyStatusDidChange:
@@ -269,21 +304,14 @@ using namespace facebook::react;
                           index:(NSInteger)index {
   childComponentView.translatesAutoresizingMaskIntoConstraints = TRUE;
 
-  [self attachToVisualEffectView:childComponentView];
+  [self.vibrancyEffectView.contentView insertSubview:childComponentView
+                                             atIndex:index];
 }
 
 - (void)unmountChildComponentView:
             (UIView<RCTComponentViewProtocol> *)childComponentView
                             index:(NSInteger)index {
   [childComponentView removeFromSuperview];
-}
-
-- (void)insertReactSubview:(UIView *)subview atIndex:(NSInteger)atIndex {
-  [self.vibrancyEffectView.contentView insertSubview:subview atIndex:atIndex];
-}
-
-- (void)removeReactSubview:(UIView *)subview {
-  [subview removeFromSuperview];
 }
 
 - (void)layoutSubviews {
@@ -338,21 +366,27 @@ Class<RCTComponentViewProtocol> VibrancyViewCls(void) {
 - (void)setOverlayColor:(NSString *)overlayColor {
   if (overlayColor && ![self.overlayColor isEqual:overlayColor]) {
     _overlayColor = overlayColor;
-    [self updateVibrancyEffect];
+    [self setNeedsVibrancyEffectUpdate];
   }
 }
 
 - (void)setEffectStyle:(NSString *)effectStyle {
   if (effectStyle && ![self.effectStyle isEqual:effectStyle]) {
     _effectStyle = effectStyle;
-    [self updateVibrancyEffect];
+    [self setNeedsVibrancyEffectUpdate];
   }
 }
 
 - (void)setRadius:(NSNumber *)radius {
-  if (radius && ![self.radius isEqualToNumber:radius]) {
-    _radius = [BlurUtils clipRadius:radius];
-    [self updateVibrancyEffect];
+  if (!radius) {
+    return;
+  }
+
+  // Compare the clipped value: the stored radius is always clipped.
+  NSNumber *clippedRadius = [BlurUtils clipRadius:radius];
+  if (![self.radius isEqualToNumber:clippedRadius]) {
+    _radius = clippedRadius;
+    [self setNeedsVibrancyEffectUpdate];
   }
 }
 
@@ -362,7 +396,7 @@ Class<RCTComponentViewProtocol> VibrancyViewCls(void) {
       ![self.reducedTransparencyFallbackColor
           isEqual:reducedTransparencyFallbackColor]) {
     _reducedTransparencyFallbackColor = reducedTransparencyFallbackColor;
-    [self updateFallbackView];
+    [self setNeedsFallbackViewUpdate];
   }
 }
 

@@ -328,6 +328,8 @@ The `ProgressiveBlurView` component extends the same properties of a `View` comp
 
 It applies a blur effect that is strongest at the `direction` edge and fades out towards the opposite edge. Like the `BlurView` component, the `blurTarget` prop is **required** for the Android blur effect to work correctly. Children aren't affected by the progressive effect.
 
+The effect is built from four stacked blur layers. Each layer has a higher radius and covers a smaller band near the `direction` edge, so the radius rises gradually instead of cross-fading a sharp image and a fully blurred one. Each layer renders its own blur, so a `ProgressiveBlurView` costs more to render than a `BlurView` of the same size.
+
 #### Properties
 
 | Property                           | Description                                                                                            | Default     | Platform |
@@ -376,7 +378,9 @@ This component is available for **iOS only**. It applies a vibrancy effect to ch
 | `overlayColor`                     | Add the overlay color to the component.                                        | `undefined` | iOS      |
 | `reducedTransparencyFallbackColor` | Background color for the vibrancy effect when reduced transparency is enabled. | `white`     | iOS      |
 
-When a value less than `0` or greater than `100` is provided for the `radius` property, the `radius` is clipped.
+When a value less than `0` or greater than `100` is provided for the `radius` property, the `radius` is clipped. A `radius` of `0` removes both the blur and the vibrancy effect, so the children render without vibrancy.
+
+When reduced transparency is enabled, the children render without vibrancy over the `reducedTransparencyFallbackColor`.
 
 ## Types
 
@@ -502,7 +506,11 @@ On iOS, all types are supported by default. However, on Android they are RGBA co
 
 The `extra-dark` blur type is not natively available on iOS, so it falls back to the `dark` blur type.
 
-For `regular`, `prominent`, and material blur types, the `radius` property controls the strength of the whole effect (blur, tint, and saturation) as a percentage (`radius / 100`), since these types don't support a custom blur radius. A `radius` of `100` keeps the native strength of the blur type, which can't be exceeded.
+For `regular`, `prominent`, and material blur types, the `radius` property controls the strength of the whole effect (blur, tint, and saturation) as a percentage (`radius / 100`), since these types don't support a custom blur radius. A `radius` of `100` keeps the native strength of the blur type, which can't be exceeded. A `radius` of `0` draws no blur.
+
+When reduced transparency is enabled, the `BlurView`, `ProgressiveBlurView`, and `VibrancyView` components show the `reducedTransparencyFallbackColor` instead of the effect. They follow changes to this setting while the app is running.
+
+In the `ProgressiveBlurView` component, each blur layer also blurs the layers below it. So the blur at the `direction` edge is stronger than a `BlurView` with the same `radius`. The `overlayColor` is drawn once, as its own layer that fades out together with the blur.
 
 ### tvOS
 

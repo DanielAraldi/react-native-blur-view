@@ -39,9 +39,21 @@
 - (id)effectSettings {
   id settings = [super effectSettings];
   NSNumber *radius = self.radius;
-  if (radius) {
-    [settings setValue:radius forKey:@"blurRadius"];
+  if (!settings || !radius) {
+    return settings;
   }
+
+  // `effectSettings` and its `blurRadius` key are private. If a future iOS
+  // renames or removes the key, KVC throws `NSUndefinedKeyException`: keep the
+  // style's own radius instead of crashing.
+  @try {
+    [settings setValue:radius forKey:@"blurRadius"];
+  } @catch (NSException *exception) {
+    if (![exception.name isEqualToString:NSUndefinedKeyException]) {
+      @throw;
+    }
+  }
+
   return settings;
 }
 
