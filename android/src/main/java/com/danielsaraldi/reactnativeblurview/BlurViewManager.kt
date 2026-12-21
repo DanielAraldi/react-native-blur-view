@@ -31,14 +31,14 @@ class BlurViewManager : ViewGroupManager<BlurView>(),
 
   @Override
   @ReactProp(name = "overlayColor")
-  override fun setOverlayColor(view: BlurView?, overlarColor: String?) {
-    view?.setOverlayColor(overlarColor ?: "light")
+  override fun setOverlayColor(view: BlurView?, overlayColor: String?) {
+    view?.setOverlayColor(overlayColor ?: "light")
   }
 
   @Override
   @ReactProp(name = "androidColor", customType = "Color")
   override fun setAndroidColor(view: BlurView?, androidColor: Int?) {
-     view?.setAndroidColor(androidColor ?: null)
+    view?.setAndroidColor(androidColor)
   }
 
   @Override

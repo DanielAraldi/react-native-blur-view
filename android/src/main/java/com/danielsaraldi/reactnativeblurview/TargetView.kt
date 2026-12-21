@@ -77,6 +77,10 @@ class TargetView: ViewGroup {
     blurTarget.updateViewLayout(view, params)
   }
 
+  override fun removeView(view: View?) = blurTarget.removeView(view)
+
+  override fun removeViewInLayout(view: View?) = blurTarget.removeViewInLayout(view)
+
   override fun removeViewAt(index: Int) = blurTarget.removeViewAt(index)
 
   override fun removeViews(start: Int, count: Int) = blurTarget.removeViews(start, count)
@@ -133,7 +137,7 @@ class TargetView: ViewGroup {
     // We override this to prevent the superclass (BlurViewGroup/FrameLayout) from
     // re-positioning children based on its own logic (e.g. gravity), which would
     // conflict with React Native's layout.
-    
+
     blurTarget.layout(0, 0, right - left, bottom - top)
   }
 
