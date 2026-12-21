@@ -119,8 +119,15 @@ export const BlurView = forwardRef<View, BlurViewProps>((props, ref) => {
     targetId: isAndroid ? targetId : undefined,
     reducedTransparencyFallbackColor,
     overlayColor: type,
-    ...rest,
   };
+
+  // On Android, the children are inside the native blur view, so the view
+  // props go to it. On iOS, the children are siblings of the native blur view,
+  // so they go to the container that wraps both. `ref` stays on the native
+  // blur view on both platforms: Reanimated animated props and
+  // `setNativeProps` update the view behind `ref`.
+  const blurViewProps = isAndroid ? rest : undefined;
+  const containerProps = isAndroid ? undefined : rest;
 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
@@ -136,10 +143,11 @@ export const BlurView = forwardRef<View, BlurViewProps>((props, ref) => {
 
   if (!Children.count(children)) {
     return (
-      <View style={[globalStyles.container, style]}>
+      <View style={[globalStyles.container, style]} {...containerProps}>
         <Blur
           style={[globalStyles.absoluteFill, backgroundColor]}
           {...common}
+          {...blurViewProps}
         />
       </View>
     );
@@ -148,9 +156,10 @@ export const BlurView = forwardRef<View, BlurViewProps>((props, ref) => {
   return (
     <View
       style={[globalStyles.container, style, !isAndroid && backgroundColor]}
+      {...containerProps}
     >
       {isAndroid ? (
-        <Blur style={globalStyles.absoluteFill} {...common}>
+        <Blur style={globalStyles.absoluteFill} {...common} {...blurViewProps}>
           <View
             style={[
               globalStyles.content,
