@@ -8,12 +8,15 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Shader
+import android.view.View
+import android.view.ViewGroup
 import com.facebook.react.views.view.ReactViewGroup
 import kotlin.math.roundToInt
 
 class ProgressiveMaskView(context: Context?) : ReactViewGroup(context) {
   private var direction: String = "top"
   private var offset: Float = 1f
+  private var fadeStart: Float = 0f
 
   private val maskPaint: Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
@@ -22,6 +25,19 @@ class ProgressiveMaskView(context: Context?) : ReactViewGroup(context) {
   companion object {
     private const val MASK_STEPS: Int = 16
   }
+
+  init {
+    // Render into a hardware layer once instead of calling `saveLayer` on
+    // every draw. The `DST_IN` mask in `dispatchDraw` applies to this layer.
+    this.setLayerType(LAYER_TYPE_HARDWARE, null)
+  }
+
+  /**
+   * True when `offset` is `0`, so nothing is drawn. Child `BlurView`s read it
+   * to stop capturing and blurring the target.
+   */
+  val isMaskEmpty: Boolean
+    get() = this.offset <= 0f
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
@@ -40,10 +56,18 @@ class ProgressiveMaskView(context: Context?) : ReactViewGroup(context) {
       return
     }
 
-    val saveCount = canvas.saveLayer(0f, 0f, width, height, null)
+    // Something else, such as the `renderToHardwareTextureAndroid` prop, may
+    // reset the layer type. Fall back to an offscreen layer in that case.
+    if (this.layerType == LAYER_TYPE_NONE) {
+      val saveCount = canvas.saveLayer(0f, 0f, width, height, null)
+      super.dispatchDraw(canvas)
+      canvas.drawRect(0f, 0f, width, height, this.maskPaint)
+      canvas.restoreToCount(saveCount)
+      return
+    }
+
     super.dispatchDraw(canvas)
     canvas.drawRect(0f, 0f, width, height, this.maskPaint)
-    canvas.restoreToCount(saveCount)
   }
 
   private fun updateMask() {
@@ -56,6 +80,8 @@ class ProgressiveMaskView(context: Context?) : ReactViewGroup(context) {
       return
     }
 
+    val start = this.fadeStart.coerceAtMost(this.offset)
+    val range = this.offset - start
     val colors = ArrayList<Int>(MASK_STEPS + 2)
     val positions = ArrayList<Float>(MASK_STEPS + 2)
 
@@ -65,7 +91,7 @@ class ProgressiveMaskView(context: Context?) : ReactViewGroup(context) {
       val alpha = ((1f - eased) * 255f).roundToInt()
 
       colors.add(Color.argb(alpha, 0, 0, 0))
-      positions.add(progress * this.offset)
+      positions.add(start + progress * range)
     }
 
     if (this.offset < 1f) {
@@ -93,6 +119,19 @@ class ProgressiveMaskView(context: Context?) : ReactViewGroup(context) {
     this.invalidate()
   }
 
+  private fun syncBlurViews(view: View) {
+    if (view is BlurView) {
+      view.setSuspended(this.isMaskEmpty)
+      return
+    }
+
+    if (view !is ViewGroup) return
+
+    for (index in 0 until view.childCount) {
+      this.syncBlurViews(view.getChildAt(index))
+    }
+  }
+
   fun setDirection(direction: String?) {
     val normalized = when (direction) {
       "bottom", "left", "right" -> direction
@@ -110,7 +149,22 @@ class ProgressiveMaskView(context: Context?) : ReactViewGroup(context) {
 
     if (this.offset == clipped) return
 
+    val wasEmpty = this.isMaskEmpty
+
     this.offset = clipped
+    this.updateMask()
+
+    if (wasEmpty != this.isMaskEmpty) {
+      this.syncBlurViews(this)
+    }
+  }
+
+  fun setFadeStart(fadeStart: Float) {
+    val clipped = fadeStart.coerceIn(0f, 1f)
+
+    if (this.fadeStart == clipped) return
+
+    this.fadeStart = clipped
     this.updateMask()
   }
 }

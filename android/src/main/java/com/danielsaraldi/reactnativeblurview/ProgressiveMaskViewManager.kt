@@ -42,6 +42,12 @@ class ProgressiveMaskViewManager : ViewGroupManager<ProgressiveMaskView>(),
     view?.setOffset(offset)
   }
 
+  @Override
+  @ReactProp(name = "fadeStart", defaultFloat = 0f)
+  override fun setFadeStart(view: ProgressiveMaskView?, fadeStart: Float) {
+    view?.setFadeStart(fadeStart)
+  }
+
   /**
    * Indicates that React Native's Yoga layout should handle child positioning.
    * Returns false to let React Native manage the layout of children.
