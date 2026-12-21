@@ -1,10 +1,18 @@
 import { forwardRef } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import { BlurView } from './BlurView';
 import ProgressiveMask from './ProgressiveMaskViewNativeComponent';
 import type { ProgressiveBlurViewProps } from './@types';
 import { globalStyles } from './styles';
+
+/**
+ * Number of stacked blur layers used on Android. Each layer blurs with a
+ * higher radius and covers a smaller band near the `direction` edge, so the
+ * radius rises gradually instead of cross-fading a sharp and a fully blurred
+ * image. Every layer captures the target, so the cost grows with this value.
+ */
+const ANDROID_LAYERS = 4;
 
 /**
  * @description The `ProgressiveBlurView` component is a React Native component
@@ -65,6 +73,53 @@ export const ProgressiveBlurView = forwardRef<View, ProgressiveBlurViewProps>(
       ...rest
     } = props;
 
+    const blurProps = {
+      blurTarget,
+      type,
+      downscaleFactor,
+      androidColor,
+      overlayColor,
+      reducedTransparencyFallbackColor,
+      style: globalStyles.absoluteFill,
+    };
+
+    if (Platform.OS === 'android') {
+      const clippedOffset = Math.min(Math.max(offset, 0), 1);
+
+      const layers = Array.from({ length: ANDROID_LAYERS }, (_, index) => {
+        const level = index + 1;
+        const fadeStart =
+          (clippedOffset * (ANDROID_LAYERS - level)) / ANDROID_LAYERS;
+        const layerOffset =
+          (clippedOffset * (ANDROID_LAYERS - level + 1)) / ANDROID_LAYERS;
+
+        return (
+          <ProgressiveMask
+            key={level}
+            ref={index === 0 ? ref : undefined}
+            direction={direction}
+            offset={layerOffset}
+            fadeStart={fadeStart}
+            style={globalStyles.absoluteFill}
+            {...(index === 0 ? rest : undefined)}
+          >
+            <BlurView
+              {...blurProps}
+              radius={(radius * level) / ANDROID_LAYERS}
+            />
+          </ProgressiveMask>
+        );
+      });
+
+      return (
+        <View style={[globalStyles.container, style]}>
+          {layers}
+
+          {children}
+        </View>
+      );
+    }
+
     return (
       <View style={[globalStyles.container, style]}>
         <ProgressiveMask
@@ -74,16 +129,7 @@ export const ProgressiveBlurView = forwardRef<View, ProgressiveBlurViewProps>(
           style={globalStyles.absoluteFill}
           {...rest}
         >
-          <BlurView
-            blurTarget={blurTarget}
-            type={type}
-            radius={radius}
-            downscaleFactor={downscaleFactor}
-            androidColor={androidColor}
-            overlayColor={overlayColor}
-            reducedTransparencyFallbackColor={reducedTransparencyFallbackColor}
-            style={globalStyles.absoluteFill}
-          />
+          <BlurView {...blurProps} radius={radius} />
         </ProgressiveMask>
 
         {children}

@@ -9,8 +9,10 @@ import { BLUR_TYPES, EFFECT_STYLES } from '../../constants';
 import { AMERICAN_PSYCHO } from '../../assets';
 import { isIos } from '../../utils';
 import { styles } from './styles';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export function Types() {
+  const { bottom } = useSafeAreaInsets();
   const targetRef = useRef<View | null>(null);
 
   return (
@@ -26,7 +28,7 @@ export function Types() {
       </BlurTarget>
 
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: bottom + 20 }]}
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
         decelerationRate="normal"

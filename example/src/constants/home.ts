@@ -38,6 +38,16 @@ const OPTIONS: HomeOptionData[] = [
     description: 'Drag the blur view with a pan gesture',
   },
   {
+    route: 'Style',
+    label: 'Style',
+    description: 'Margin, transform, opacity and border on a blur view',
+  },
+  {
+    route: 'BottomTabs',
+    label: 'Bottom Tabs',
+    description: 'Blurred tab bar over a bottom tab navigator',
+  },
+  {
     route: 'Types',
     label: 'Types',
     description: isIos ? 'All blur types and effect styles' : 'All blur types',

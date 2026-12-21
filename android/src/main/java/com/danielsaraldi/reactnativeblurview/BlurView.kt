@@ -7,10 +7,11 @@ import android.os.Build
 import android.util.AttributeSet
 import android.util.Log
 import android.view.ViewGroup
-import androidx.appcompat.app.AppCompatActivity
+import android.app.Activity
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
 import com.facebook.react.bridge.ReactApplicationContext
+import eightbitlab.com.blurview.BlurViewFacade
 import com.facebook.react.uimanager.ThemedReactContext
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.common.UIManagerType
@@ -25,6 +26,15 @@ class BlurView : eightbitlab.com.blurview.BlurView {
   private var rawRadius: Float = 10f
   private var downscaleFactor: Float = 6f
   private var targetView: TargetView? = null
+  private var suspended: Boolean = false
+  private var blurFacade: BlurViewFacade? = null
+  private var setupTarget: TargetView? = null
+  private var setupDownscaleFactor: Float = 0f
+  private var setupPosted: Boolean = false
+  private val setupRunnable: Runnable = Runnable {
+    this.setupPosted = false
+    this.applySetup()
+  }
   private var reactContext: ReactApplicationContext
 
   companion object {
@@ -32,6 +42,8 @@ class BlurView : eightbitlab.com.blurview.BlurView {
     private const val INTENSITY: Float = 0.175f
     private const val MAX_RADIUS: Float = 100f * INTENSITY
     private const val MIN_RADIUS: Float = 0.00001f
+    private const val MIN_DOWNSCALE_FACTOR: Float = 1f
+    private const val MAX_DOWNSCALE_FACTOR: Float = 100f
   }
 
   constructor(context: Context?) : super(context) {
@@ -59,13 +71,22 @@ class BlurView : eightbitlab.com.blurview.BlurView {
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
 
-    this.reinitialize()
+    if (this.targetView == null && this.targetId != null) {
+      this.resolveTargetView()
+    }
+
+    this.findProgressiveMask()?.let { mask ->
+      this.suspended = mask.isMaskEmpty
+    }
+
+    this.requestSetup()
   }
 
   override fun onDetachedFromWindow() {
     super.onDetachedFromWindow()
 
-    this.removeCallbacks(null)
+    this.removeCallbacks(this.setupRunnable)
+    this.setupPosted = false
   }
 
   override fun generateLayoutParams(p: ViewGroup.LayoutParams?): ViewGroup.LayoutParams {
@@ -102,6 +123,11 @@ class BlurView : eightbitlab.com.blurview.BlurView {
   override fun onConfigurationChanged(config: Configuration) {
     super.onConfigurationChanged(config)
 
+    // The window background may change with the theme.
+    if (this.setupTarget != null) {
+      this.blurFacade?.setFrameClearDrawable(this.getAppropriateBackground())
+    }
+
     val currentOverlayColor = BlurOverlayColor.fromString(this.colorString, config)
     if (this.androidColor != null || currentOverlayColor == this.overlayColor) return
 
@@ -120,32 +146,78 @@ class BlurView : eightbitlab.com.blurview.BlurView {
     super.clipToOutline = true
   }
 
-  // Wait all views are mounted in interface
-  private fun reinitialize() {
-    post {
-      this.initialize()
-    }
+  /**
+   * Schedules `applySetup` for the next frame, after all views are mounted.
+   * Several calls in the same frame, such as one per prop setter on mount,
+   * run it only once.
+   */
+  private fun requestSetup() {
+    if (this.setupPosted) return
+
+    this.setupPosted = true
+    this.post(this.setupRunnable)
   }
 
-  private fun initialize() {
+  private fun applySetup() {
     val color = this.getBlurColor()
 
-    if (this.targetView == null) {
+    if (this.targetView == null && this.targetId != null) {
+      this.resolveTargetView()
+    }
+
+    val target = this.targetView
+
+    if (target == null) {
+      this.blurFacade = null
+      this.setupTarget = null
+
       super.setBackgroundColor(color)
       super.setOverlayColor(color)
-      super.setBlurEnabled(false)
+      this.applyBlurEnabled()
 
       Log.e(TAG, "Target view not found: $targetId")
       return
     }
 
-    val drawable = this.getAppropriateBackground()
-    super.setupWith(this.targetView!!.blurTarget, this.downscaleFactor, false)
-      .setBlurRadius(this.radius)
-      .setOverlayColor(color)
-      .setBlurAutoUpdate(true)
-      .setBlurEnabled(true)
-      .setFrameClearDrawable(drawable)
+    if (target !== this.setupTarget || this.downscaleFactor != this.setupDownscaleFactor) {
+      this.blurFacade = super.setupWith(target.blurTarget, this.downscaleFactor, false)
+        .setFrameClearDrawable(this.getAppropriateBackground())
+      this.setupTarget = target
+      this.setupDownscaleFactor = this.downscaleFactor
+    }
+
+    super.setBlurRadius(this.radius)
+    super.setOverlayColor(color)
+    this.applyBlurEnabled()
+  }
+
+  private fun applyBlurEnabled() {
+    val enabled = this.setupTarget != null && !this.suspended
+
+    super.setBlurAutoUpdate(enabled)
+    super.setBlurEnabled(enabled)
+  }
+
+  private fun findProgressiveMask(): ProgressiveMaskView? {
+    var current = this.parent
+
+    while (current != null) {
+      if (current is ProgressiveMaskView) return current
+      current = current.parent
+    }
+
+    return null
+  }
+
+  /**
+   * Stops capturing and blurring the target while suspended. Used by
+   * `ProgressiveMaskView` when its mask is empty.
+   */
+  fun setSuspended(suspended: Boolean) {
+    if (this.suspended == suspended) return
+
+    this.suspended = suspended
+    this.applyBlurEnabled()
   }
 
   /**
@@ -176,22 +248,22 @@ class BlurView : eightbitlab.com.blurview.BlurView {
   }
 
   /**
-   * Traverses the context hierarchy to find the associated AppCompatActivity.
+   * Traverses the context hierarchy to find the associated Activity.
    * This method unwraps the context chain by checking each context in the hierarchy.
    * It handles ContextWrapper instances by accessing their base context recursively
-   * until it either finds an AppCompatActivity or reaches the end of the chain.
+   * until it either finds an Activity or reaches the end of the chain.
    */
-  private fun getActivityFromContext(): AppCompatActivity? {
+  private fun getActivityFromContext(): Activity? {
     var context = this.context
 
     while (context != null) {
       when (context) {
-        is AppCompatActivity -> return context
+        is Activity -> return context
         is android.content.ContextWrapper -> {
           context = context.baseContext
         }
         else -> {
-          Log.e(TAG, "Context is not an AppCompatActivity or ContextWrapper")
+          Log.e(TAG, "Context is not an Activity or ContextWrapper")
           break
         }
       }
@@ -209,6 +281,26 @@ class BlurView : eightbitlab.com.blurview.BlurView {
     return ColorUtils.setAlphaComponent(currentColor, alpha)
   }
 
+  private fun resolveTargetView() {
+    val id = this.targetId
+
+    if (id == null) {
+      this.targetView = null
+      return
+    }
+
+    this.targetView = try {
+      val fabricUIManager = UIManagerHelper.getUIManager(
+        reactContext,
+        UIManagerType.FABRIC
+      )
+      fabricUIManager?.resolveView(id) as? TargetView
+    } catch (e: Exception) {
+      Log.w(TAG, "Unable to resolve target view $id: ${e.message}")
+      null
+    }
+  }
+
   fun setOverlayColor(overlayColor: String) {
     val overlay = BlurOverlayColor.fromString(overlayColor, resources.configuration)
 
@@ -220,8 +312,6 @@ class BlurView : eightbitlab.com.blurview.BlurView {
     val color = this.getBlurColor()
     super.setBackgroundColor(color)
     super.setOverlayColor(color)
-
-    this.reinitialize()
   }
 
   fun setAndroidColor(androidColor: Int?) {
@@ -230,8 +320,6 @@ class BlurView : eightbitlab.com.blurview.BlurView {
     val color = this.getBlurColor()
     super.setBackgroundColor(color)
     super.setOverlayColor(color)
-
-    this.reinitialize()
   }
 
   fun setRadius(radius: Float) {
@@ -247,34 +335,23 @@ class BlurView : eightbitlab.com.blurview.BlurView {
     val color = this.getBlurColor()
     super.setBackgroundColor(color)
     super.setOverlayColor(color)
-
-    this.reinitialize()
   }
 
   fun setDownscaleFactor(downscaleFactor: Float) {
-    if (this.downscaleFactor == downscaleFactor) return
+    val clipped = downscaleFactor.coerceIn(MIN_DOWNSCALE_FACTOR, MAX_DOWNSCALE_FACTOR)
 
-    this.downscaleFactor = downscaleFactor.coerceIn(0f, 100f)
+    if (this.downscaleFactor == clipped) return
 
-    this.reinitialize()
+    this.downscaleFactor = clipped
+
+    this.requestSetup()
   }
 
   fun setTargetId(targetId: Int?) {
-    if (this.targetId == targetId) return
-
-    if (targetId == null) {
-      this.targetView = null
-    } else {
-      val fabricUIManager = UIManagerHelper.getUIManager(
-        reactContext,
-        UIManagerType.FABRIC
-      )
-      fabricUIManager?.resolveView(targetId)?.let { view ->
-        this.targetView = view as? TargetView
-      }
-    }
+    if (this.targetId == targetId && this.targetView != null) return
 
     this.targetId = targetId
-    this.reinitialize()
+    this.resolveTargetView()
+    this.requestSetup()
   }
 }

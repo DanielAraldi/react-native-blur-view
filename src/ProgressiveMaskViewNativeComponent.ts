@@ -8,6 +8,7 @@ import type {
 export interface NativeProps extends ViewProps {
   direction?: WithDefault<string, 'top'>;
   offset?: WithDefault<Float, 1.0>;
+  fadeStart?: WithDefault<Float, 0.0>;
 }
 
 export default codegenNativeComponent<NativeProps>('ProgressiveMaskView');

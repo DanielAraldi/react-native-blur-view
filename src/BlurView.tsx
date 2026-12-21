@@ -1,16 +1,67 @@
+import { Children, useState, useLayoutEffect, forwardRef } from 'react';
 import {
-  Children,
-  useMemo,
-  useState,
-  useEffect,
-  useCallback,
-  forwardRef,
-} from 'react';
-import { findNodeHandle, Platform, View } from 'react-native';
+  findNodeHandle,
+  Platform,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 
 import Blur from './BlurViewNativeComponent';
 import type { BlurViewProps } from './@types';
 import { globalStyles } from './styles';
+
+/**
+ * Style keys that the inner content view needs on Android. The outer view
+ * already applies the rest of `style` (size, margin, position, transform,
+ * opacity, border, ...), so applying them again would double them.
+ */
+const CONTENT_STYLE_KEYS: ReadonlyArray<keyof ViewStyle> = [
+  'padding',
+  'paddingTop',
+  'paddingBottom',
+  'paddingLeft',
+  'paddingRight',
+  'paddingStart',
+  'paddingEnd',
+  'paddingHorizontal',
+  'paddingVertical',
+  'flexDirection',
+  'flexWrap',
+  'justifyContent',
+  'alignItems',
+  'alignContent',
+  'gap',
+  'rowGap',
+  'columnGap',
+  'direction',
+  'borderRadius',
+  'borderTopLeftRadius',
+  'borderTopRightRadius',
+  'borderBottomLeftRadius',
+  'borderBottomRightRadius',
+  'borderTopStartRadius',
+  'borderTopEndRadius',
+  'borderBottomStartRadius',
+  'borderBottomEndRadius',
+  'borderStartStartRadius',
+  'borderStartEndRadius',
+  'borderEndStartRadius',
+  'borderEndEndRadius',
+  'borderCurve',
+];
+
+function getContentStyle(style: StyleProp<ViewStyle>): ViewStyle {
+  const flattened = StyleSheet.flatten(style) ?? {};
+  const contentStyle: Record<string, unknown> = {};
+
+  for (const key of CONTENT_STYLE_KEYS) {
+    if (flattened[key] !== undefined) contentStyle[key] = flattened[key];
+  }
+
+  return contentStyle as ViewStyle;
+}
 
 /**
  * @description The `BlurView` component is a React Native component that
@@ -60,47 +111,35 @@ export const BlurView = forwardRef<View, BlurViewProps>((props, ref) => {
 
   const isAndroid = Platform.OS === 'android';
   const backgroundColor = { backgroundColor: overlayColor };
+  const common = {
+    ref,
+    radius,
+    androidColor,
+    downscaleFactor,
+    targetId: isAndroid ? targetId : undefined,
+    reducedTransparencyFallbackColor,
+    overlayColor: type,
+    ...rest,
+  };
 
-  const updateBlurTarget = useCallback(() => {
-    const node = blurTarget ? findNodeHandle(blurTarget.current) : undefined;
-    setTargetId(node || undefined);
-  }, [blurTarget]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    if (!isAndroid) return;
 
-  const commonProps = useMemo(
-    () => ({
-      ref,
-      radius,
-      androidColor,
-      downscaleFactor,
-      targetId: isAndroid ? targetId : undefined,
-      reducedTransparencyFallbackColor,
-      overlayColor: type,
-      ...rest,
-    }),
-    [
-      ref,
-      type,
-      radius,
-      downscaleFactor,
-      androidColor,
-      reducedTransparencyFallbackColor,
-      targetId,
-      rest,
-      isAndroid,
-    ]
-  );
+    const node = blurTarget?.current
+      ? findNodeHandle(blurTarget.current)
+      : null;
+    const newTargetId = node || undefined;
 
-  useEffect(() => {
-    updateBlurTarget();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (newTargetId !== targetId) setTargetId(newTargetId);
+  });
 
   if (!Children.count(children)) {
     return (
       <View style={[globalStyles.container, style]}>
         <Blur
           style={[globalStyles.absoluteFill, backgroundColor]}
-          {...commonProps}
+          {...common}
         />
       </View>
     );
@@ -111,14 +150,21 @@ export const BlurView = forwardRef<View, BlurViewProps>((props, ref) => {
       style={[globalStyles.container, style, !isAndroid && backgroundColor]}
     >
       {isAndroid ? (
-        <Blur style={globalStyles.absoluteFill} {...commonProps}>
-          <View style={[globalStyles.content, style, backgroundColor]}>
+        <Blur style={globalStyles.absoluteFill} {...common}>
+          <View
+            style={[
+              globalStyles.content,
+              globalStyles.expand,
+              getContentStyle(style),
+              backgroundColor,
+            ]}
+          >
             {children}
           </View>
         </Blur>
       ) : (
         <>
-          <Blur style={globalStyles.absoluteFill} {...commonProps} />
+          <Blur style={globalStyles.absoluteFill} {...common} />
 
           {children}
         </>

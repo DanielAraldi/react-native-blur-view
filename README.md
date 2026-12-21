@@ -2,10 +2,10 @@
 
 A simple blur view in react native based on [@react-native-community/blur](https://github.com/margelo/react-native-blur).
 
-Support the animation transitions with [react-native-screens](https://github.com/software-mansion/react-native-screens), [react-native-reanimated](https://github.com/software-mansion/react-native-reanimated/), [react-native-navigation](https://github.com/wix/react-native-navigation) and Modals 😁.
+Support react navigation bottom tabs, animation transitions with [react-native-screens](https://github.com/software-mansion/react-native-screens), [react-native-reanimated](https://github.com/software-mansion/react-native-reanimated/), [react-native-navigation](https://github.com/wix/react-native-navigation) and Modals 😁.
 
 > [!WARNING]
-> Bottom tabs customized with the [react-navigation/bottom-tabs](https://reactnavigation.org/docs/bottom-tab-navigator/) and [sticky header component](https://reactnative.dev/docs/scrollview#stickyheadercomponent) aren't supported in Android. For more information, just [click here](https://github.com/DanielAraldi/react-native-blur-view/issues/39#issuecomment-4081708642)!
+> [StickyHeaderComponent](https://reactnative.dev/docs/scrollview#stickyheadercomponent) isn't supported in Android!
 
 <div align="center">
   <p>
@@ -38,6 +38,7 @@ Support the animation transitions with [react-native-screens](https://github.com
   - [Using Lists](#using-lists)
   - [Using Modal](#using-modal)
   - [Using Image Background](#using-image-background)
+  - [Using Bottom Tabs](#using-bottom-tabs)
 - [Components](#components)
   - [`BlurView`](#blurview)
     - [Properties](#properties)
@@ -63,13 +64,13 @@ Support the animation transitions with [react-native-screens](https://github.com
 - [License](#license)
 
 ## Requirements
- 
+
 | Requirement        | Minimum version                                                                                  |
 | ------------------ | ------------------------------------------------------------------------------------------------ |
 | React Native       | [New Architecture](https://reactnative.dev/blog/2024/10/23/the-new-architecture-is-here) enabled |
 | iOS/tvOS           | `15.1`                                                                                           |
 | Android/Android TV | `7.0` (API level `24`)                                                                           |
- 
+
 - **New Architecture only**: The old architecture isn't supported.
 - **TV platforms**: To run on Apple TV or Android TV, your app must use [`react-native-tvos`](https://github.com/react-native-tvos/react-native-tvos).
 - **Expo**: Expo Go isn't supported, since this package contains native code. See the [Expo](#expo) section.
@@ -90,6 +91,8 @@ Install native dependencies (**iOS only**):
 
 ```sh
 cd ios && pod install && cd ..
+# or
+npx react-native spm add --deintegrate
 ```
 
 ## Usage
@@ -252,6 +255,53 @@ export function MyScreen() {
 }
 ```
 
+### Using bottom tabs
+
+You must add `BlurTarget` as a parent of the tab navigator because it will be the **target** of blur. Hide the default tab bar with `tabBar={() => null}` and render your own tab bar inside a `BlurView` as a **sibling** of `BlurTarget` for the blur effect to work correctly.
+
+```tsx
+import { useRef } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { BlurTarget, BlurView } from '@danielsaraldi/react-native-blur-view';
+// ...
+
+const Tab = createBottomTabNavigator();
+
+export function MyTabs({ navigation }) {
+  const targetRef = useRef<View | null>(null);
+  // ...
+
+  return (
+    <View style={styles.container}>
+      <BlurTarget ref={targetRef} style={StyleSheet.absoluteFill}>
+        <Tab.Navigator
+          tabBar={() => null}
+          screenOptions={{ headerShown: false }}
+        >
+          <Tab.Screen name="Home" component={HomeScreen} />
+          <Tab.Screen name="Profile" component={ProfileScreen} />
+        </Tab.Navigator>
+      </BlurTarget>
+
+      <BlurView blurTarget={targetRef} radius={40} style={styles.tabBar}>
+        <Pressable
+          onPress={() => navigation.navigate('MyTabs', { screen: 'Home' })}
+        >
+          <Text>Home</Text>
+        </Pressable>
+
+        <Pressable
+          onPress={() => navigation.navigate('MyTabs', { screen: 'Profile' })}
+        >
+          <Text>Profile</Text>
+        </Pressable>
+      </BlurView>
+    </View>
+  );
+}
+```
+
 ## Components
 
 ### `BlurView`
@@ -265,12 +315,12 @@ The `BlurView` component extends the same properties of a `View` component. The 
 | `blurTarget`                       | Ref of the `BlurTarget` component to be identified by the `BlurView` component in the tree. | `undefined` | Android  |
 | `type`                             | [Blur type](#blur-types) of the overlay.                                                    | `light`     | All      |
 | `radius`                           | Blur radius `0` - `100`.                                                                    | `20.0`      | All      |
-| `downscaleFactor`                  | Downscale factor `0` - `100`.                                                               | `6.0`       | Android  |
+| `downscaleFactor`                  | Downscale factor `1` - `100`.                                                               | `6.0`       | Android  |
 | `overlayColor`                     | Add the overlay color to the component.                                                     | `undefined` | All      |
 | `androidColor`                     | Overrides the `type` property color.                                                        | `undefined` | Android  |
 | `reducedTransparencyFallbackColor` | Background color for the blur effect when reduced transparency is enabled.                  | `white`     | iOS      |
 
-When a value less than `0` or greater than `100` is provided for the `radius` or `downscaleFactor` property, the value is clipped.
+When a value out of range is provided for the `radius` (`0` - `100`) or `downscaleFactor` (`1` - `100`) property, the value is clipped.
 
 ### `ProgressiveBlurView`
 
@@ -285,14 +335,14 @@ It applies a blur effect that is strongest at the `direction` edge and fades out
 | `blurTarget`                       | Ref of the `BlurTarget` component to be identified by the `ProgressiveBlurView` component in the tree. | `undefined` | Android  |
 | `type`                             | [Blur type](#blur-types) of the overlay.                                                               | `light`     | All      |
 | `radius`                           | Blur radius `0` - `100`.                                                                               | `20.0`      | All      |
-| `downscaleFactor`                  | Downscale factor `0` - `100`.                                                                          | `6.0`       | Android  |
+| `downscaleFactor`                  | Downscale factor `1` - `100`.                                                                          | `6.0`       | Android  |
 | `direction`                        | [Direction](#directions) edge where the blur effect starts.                                            | `top`       | All      |
 | `offset`                           | How much of the view is covered by the blur, measured from the `direction` edge `0` - `1`.             | `1.0`       | All      |
 | `overlayColor`                     | Add the overlay color to the component.                                                                | `undefined` | All      |
 | `androidColor`                     | Overrides the `type` property color.                                                                   | `undefined` | Android  |
 | `reducedTransparencyFallbackColor` | Background color for the blur effect when reduced transparency is enabled.                             | `white`     | iOS      |
 
-When a value less than `0` or greater than `100` is provided for the `radius` or `downscaleFactor` property, the value is clipped.
+When a value out of range is provided for the `radius` (`0` - `100`) or `downscaleFactor` (`1` - `100`) property, the value is clipped.
 
 When a value less than `0` or greater than `1` is provided for the `offset` property, the `offset` is clipped. An `offset` of `0` disables the effect, and an `offset` of `1` fades the effect across the whole view.
 
@@ -438,11 +488,11 @@ This version focused exclusively on full TV device support. The main changes are
 
 On Android platforms, the component utilizes the [BlurView](https://github.com/Dimezis/BlurView) library to offer native blur effects with hardware-accelerated rendering.
 
-For `regular`, `prominent`, and material blur types, the overlay color opacity is scaled by `radius / 100` to match the iOS effect intensity. This doesn't apply when `androidColor` is provided.
+For every blur type, the overlay color opacity is scaled by `radius / 100` to match the iOS effect intensity. At the default `radius` of `20`, the overlay is faint, so `extra-light`, `light`, `dark`, and `extra-dark` look alike. Use a higher `radius` for a stronger tint. This doesn't apply when `androidColor` is provided.
 
 The `androidColor` property can be useful when you want to achieve a specific look or match the blur effect to other elements in your app. It **overrides** the `type` property.
 
-Bottom tabs customized with the [`react-navigation/bottom-tabs`](https://reactnavigation.org/docs/bottom-tab-navigator/) and [sticky header component](https://reactnative.dev/docs/scrollview#stickyheadercomponent) **aren't** supported! If you want to customize your bottom tabs or sticky header component, opt for [`@sbaiahmed1/react-native-blur`](https://github.com/sbaiahmed1/react-native-blur).
+[Sticky header component](https://reactnative.dev/docs/scrollview#stickyheadercomponent) **isn't** supported!
 
 Only components based on [`TextureView`](https://source.android.com/docs/core/graphics/arch-tv) are supported. Components that use [`SurfaceView`](https://developer.android.com/reference/android/view/SurfaceView) aren't supported by the BlurView third-party library.
 
