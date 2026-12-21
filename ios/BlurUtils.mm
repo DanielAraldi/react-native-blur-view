@@ -115,4 +115,12 @@
   return @(MAX(0.0, MIN(1.0, offset.doubleValue)));
 }
 
++ (NSNumber *)clipFadeStart:(NSNumber *)fadeStart {
+  if (fadeStart == nil) {
+    return @0.0;
+  }
+
+  return @(MAX(0.0, MIN(1.0, fadeStart.doubleValue)));
+}
+
 @end

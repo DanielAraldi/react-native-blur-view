@@ -19,6 +19,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, strong, nullable) UIVisualEffectView *blurEffectView;
 @property(nonatomic, strong, nullable) UIViewPropertyAnimator *blurAnimator;
 
+/**
+ * Masks the blur and the fallback view with a gradient, through their own
+ * `maskView`. A `ProgressiveMaskView` ancestor calls it instead of masking
+ * its whole content, because a mask on an ancestor of a `UIVisualEffectView`
+ * forces an offscreen pass. Pass `nil` colors to remove the mask.
+ */
+- (void)setMaskColors:(nullable NSArray *)colors
+            locations:(nullable NSArray<NSNumber *> *)locations
+           startPoint:(CGPoint)startPoint
+             endPoint:(CGPoint)endPoint;
+
 @end
 
 NS_ASSUME_NONNULL_END

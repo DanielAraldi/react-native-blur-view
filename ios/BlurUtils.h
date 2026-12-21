@@ -4,6 +4,7 @@
 
 + (NSNumber *)clipRadius:(NSNumber *)radius;
 + (NSNumber *)clipOffset:(NSNumber *)offset;
++ (NSNumber *)clipFadeStart:(NSNumber *)fadeStart;
 + (NSString *)progressiveDirection:(NSString *)direction;
 + (UIBlurEffectStyle)blurEffectStyle:(NSString *)style;
 

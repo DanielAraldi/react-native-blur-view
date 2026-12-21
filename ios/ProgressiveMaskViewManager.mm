@@ -17,5 +17,6 @@ RCT_EXPORT_MODULE(ProgressiveMaskView);
 
 RCT_EXPORT_VIEW_PROPERTY(direction, NSString);
 RCT_EXPORT_VIEW_PROPERTY(offset, NSNumber);
+RCT_EXPORT_VIEW_PROPERTY(fadeStart, NSNumber);
 
 @end

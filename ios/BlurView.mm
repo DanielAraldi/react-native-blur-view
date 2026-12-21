@@ -3,6 +3,7 @@
 
 #import "BlurUtils.h"
 #import "BlurViewEffect.h"
+#import "ProgressiveMaskView.h"
 
 #import <React/RCTConversions.h>
 #import <react/renderer/components/BlurViewSpec/ComponentDescriptors.h>
@@ -14,28 +15,39 @@
 
 using namespace facebook::react;
 
+/**
+ * A view backed by a `CAGradientLayer`, used as a `maskView`. The gradient
+ * follows the view's bounds, so it needs no extra layout code.
+ */
+@interface BlurGradientMaskView : UIView
+@end
+
+@implementation BlurGradientMaskView
+
++ (Class)layerClass {
+  return [CAGradientLayer class];
+}
+
+@end
+
 @interface BlurView () <RCTBlurViewViewProtocol>
 
 @end
 
 @implementation BlurView {
-  UIView *_view;
+  // While `updateProps:oldProps:` runs, the setters only mark what changed, so
+  // the effect is rebuilt once even when several props change together.
+  BOOL _isUpdatingProps;
+  BOOL _needsBlurEffectUpdate;
+  BOOL _needsFallbackViewUpdate;
+
+  BlurGradientMaskView *_blurEffectMaskView;
+  BlurGradientMaskView *_fallbackMaskView;
+  __weak ProgressiveMaskView *_progressiveMaskView;
 }
 
 + (ComponentDescriptorProvider)componentDescriptorProvider {
   return concreteComponentDescriptorProvider<BlurViewComponentDescriptor>();
-}
-
-- (instancetype)init {
-  if (self = [super init]) {
-    [[NSNotificationCenter defaultCenter]
-        addObserver:self
-           selector:@selector(reduceTransparencyStatusDidChange:)
-               name:UIAccessibilityReduceTransparencyStatusDidChangeNotification
-             object:nil];
-  }
-
-  return self;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -44,9 +56,10 @@ using namespace facebook::react;
     _props = defaultProps;
 
     self.clipsToBounds = YES;
-    self.overlayColor = @"light";
-    self.reducedTransparencyFallbackColor = [UIColor whiteColor];
-    self.radius = @20;
+    // Set the ivars directly: the setters update views that don't exist yet.
+    _overlayColor = @"light";
+    _reducedTransparencyFallbackColor = [UIColor whiteColor];
+    _radius = @20;
 
     self.blurEffectView = [[UIVisualEffectView alloc] init];
     self.blurEffectView.autoresizingMask =
@@ -59,10 +72,17 @@ using namespace facebook::react;
     self.reducedTransparencyFallbackView.frame = frame;
     self.reducedTransparencyFallbackView.userInteractionEnabled = NO;
 
-    [self updateBlurEffect];
+    // `updateFallbackView` adds either the blur or the fallback view. Adding
+    // the blur view after it would cover the fallback color when Reduce
+    // Transparency is already on.
     [self updateFallbackView];
+    [self updateBlurEffect];
 
-    [self addSubview:self.blurEffectView];
+    [[NSNotificationCenter defaultCenter]
+        addObserver:self
+           selector:@selector(reduceTransparencyStatusDidChange:)
+               name:UIAccessibilityReduceTransparencyStatusDidChangeNotification
+             object:nil];
 
     [[NSNotificationCenter defaultCenter]
         addObserver:self
@@ -80,6 +100,8 @@ using namespace facebook::react;
       *std::static_pointer_cast<BlurViewProps const>(_props);
   const auto &newViewProps =
       *std::static_pointer_cast<BlurViewProps const>(props);
+
+  _isUpdatingProps = YES;
 
   if (oldViewProps.radius != newViewProps.radius) {
     NSNumber *radius = [NSNumber numberWithDouble:newViewProps.radius];
@@ -99,12 +121,64 @@ using namespace facebook::react;
     [self setReducedTransparencyFallbackColor:reducedTransparencyFallbackColor];
   }
 
+  _isUpdatingProps = NO;
+
+  if (_needsFallbackViewUpdate) {
+    _needsFallbackViewUpdate = NO;
+    [self updateFallbackView];
+  }
+
+  if (_needsBlurEffectUpdate) {
+    _needsBlurEffectUpdate = NO;
+    [self updateBlurEffect];
+  }
+
   [super updateProps:props oldProps:oldProps];
+}
+
+- (void)setNeedsBlurEffectUpdate {
+  if (_isUpdatingProps) {
+    _needsBlurEffectUpdate = YES;
+  } else {
+    [self updateBlurEffect];
+  }
+}
+
+- (void)setNeedsFallbackViewUpdate {
+  if (_isUpdatingProps) {
+    _needsFallbackViewUpdate = YES;
+  } else {
+    [self updateFallbackView];
+  }
+}
+
+- (CGFloat)blurFraction {
+  return self.radius.doubleValue / 100.0;
+}
+
+/**
+ * Only a partial effect (`0 < radius < 100`) needs a paused animator. The
+ * animator is lost when the view leaves the window or the app goes to the
+ * background, so only then must the effect be rebuilt.
+ */
+- (BOOL)needsBlurAnimator {
+  CGFloat fraction = [self blurFraction];
+  return fraction > 0.0 && fraction < 1.0;
 }
 
 - (void)updateBlurEffect {
   [self stopBlurAnimator];
   self.blurEffectView.effect = nil;
+
+  // With a `radius` of `0` there is nothing to draw: hide the effect view so
+  // no backdrop is sampled, and skip the effect and the animator.
+  CGFloat fraction = [self blurFraction];
+  self.blurEffectView.hidden = fraction <= 0.0;
+
+  if (fraction <= 0.0) {
+    self.blurEffect = nil;
+    return;
+  }
 
   UIBlurEffectStyle blurEffectStyle =
       [BlurUtils blurEffectStyle:self.overlayColor];
@@ -112,7 +186,6 @@ using namespace facebook::react;
                                                      andRadius:self.radius];
   self.blurEffect = blurEffect;
 
-  CGFloat fraction = self.radius.doubleValue / 100.0;
   if (fraction >= 1.0) {
     self.blurEffectView.effect = blurEffect;
     return;
@@ -145,29 +218,111 @@ using namespace facebook::react;
   self.blurAnimator = nil;
 }
 
-- (void)didMoveToWindow {
-  [super didMoveToWindow];
-
-  if (!self.window) {
-    [self stopBlurAnimator];
+/**
+ * Rebuilds the effect on the next run loop, only when a partial effect lost
+ * its animator. The delay keeps the animator out of the transaction (e.g. a
+ * navigation transition) that triggered the call.
+ */
+- (void)scheduleBlurAnimatorRestore {
+  if (![self needsBlurAnimator] || self.blurAnimator) {
     return;
   }
 
-  // Defer to the next run loop so the animator is not created inside the
-  // transaction (e.g. a navigation transition) that inserted the view.
   __weak BlurView *weakSelf = self;
   dispatch_async(dispatch_get_main_queue(), ^{
     BlurView *strongSelf = weakSelf;
-    if (strongSelf && strongSelf.window) {
+    if (strongSelf && strongSelf.window && !strongSelf.blurAnimator &&
+        [strongSelf needsBlurAnimator]) {
       [strongSelf updateBlurEffect];
     }
   });
 }
 
-- (void)applicationWillEnterForeground:(__unused NSNotification *)notification {
-  if (self.window) {
-    [self updateBlurEffect];
+- (void)didMoveToWindow {
+  [super didMoveToWindow];
+
+  if (!self.window) {
+    [self stopBlurAnimator];
+    [self updateProgressiveMaskView:nil];
+    return;
   }
+
+  [self updateProgressiveMaskView:[self findProgressiveMaskView]];
+  [self scheduleBlurAnimatorRestore];
+}
+
+- (void)applicationWillEnterForeground:(__unused NSNotification *)notification {
+  if (!self.window) {
+    return;
+  }
+
+  // Going to the background ends the paused animator, so a partial effect
+  // must be rebuilt. A full or empty effect needs no animator.
+  [self stopBlurAnimator];
+  [self scheduleBlurAnimatorRestore];
+}
+
+- (nullable ProgressiveMaskView *)findProgressiveMaskView {
+  UIView *view = self.superview;
+
+  while (view) {
+    if ([view isKindOfClass:[ProgressiveMaskView class]]) {
+      return (ProgressiveMaskView *)view;
+    }
+
+    view = view.superview;
+  }
+
+  return nil;
+}
+
+- (void)updateProgressiveMaskView:
+    (nullable ProgressiveMaskView *)progressiveMaskView {
+  if (_progressiveMaskView == progressiveMaskView) {
+    return;
+  }
+
+  [_progressiveMaskView unregisterBlurView:self];
+  _progressiveMaskView = progressiveMaskView;
+  [progressiveMaskView registerBlurView:self];
+}
+
+- (void)setMaskColors:(NSArray *)colors
+            locations:(NSArray<NSNumber *> *)locations
+           startPoint:(CGPoint)startPoint
+             endPoint:(CGPoint)endPoint {
+  if (!colors) {
+    self.blurEffectView.maskView = nil;
+    self.reducedTransparencyFallbackView.maskView = nil;
+    _blurEffectMaskView = nil;
+    _fallbackMaskView = nil;
+    return;
+  }
+
+  if (!_blurEffectMaskView) {
+    _blurEffectMaskView = [[BlurGradientMaskView alloc] init];
+    _blurEffectMaskView.frame = self.blurEffectView.bounds;
+    self.blurEffectView.maskView = _blurEffectMaskView;
+  }
+
+  if (!_fallbackMaskView) {
+    _fallbackMaskView = [[BlurGradientMaskView alloc] init];
+    _fallbackMaskView.frame = self.reducedTransparencyFallbackView.bounds;
+    self.reducedTransparencyFallbackView.maskView = _fallbackMaskView;
+  }
+
+  [CATransaction begin];
+  [CATransaction setDisableActions:YES];
+  for (BlurGradientMaskView *maskView in @[
+         _blurEffectMaskView, _fallbackMaskView
+       ]) {
+    CAGradientLayer *gradientLayer = (CAGradientLayer *)maskView.layer;
+    gradientLayer.startPoint = startPoint;
+    gradientLayer.endPoint = endPoint;
+    gradientLayer.colors = colors;
+    gradientLayer.locations = locations;
+  }
+  [CATransaction commit];
 }
 
 - (BOOL)isReduceTransparencyEnabled {
@@ -206,13 +361,29 @@ using namespace facebook::react;
 - (void)mountChildComponentView:
             (UIView<RCTComponentViewProtocol> *)childComponentView
                           index:(NSInteger)index {
-  [self insertSubview:childComponentView atIndex:index];
+  // The blur or fallback view sits below the children, so offset the index.
+  [self insertSubview:childComponentView
+              atIndex:index + [self backgroundSubviewCount]];
 }
 
 - (void)unmountChildComponentView:
             (UIView<RCTComponentViewProtocol> *)childComponentView
                             index:(NSInteger)index {
   [childComponentView removeFromSuperview];
+}
+
+- (NSInteger)backgroundSubviewCount {
+  NSInteger count = 0;
+
+  if (self.blurEffectView.superview == self) {
+    count++;
+  }
+
+  if (self.reducedTransparencyFallbackView.superview == self) {
+    count++;
+  }
+
+  return count;
 }
 
 - (void)layoutSubviews {
@@ -225,6 +396,10 @@ using namespace facebook::react;
   if (self.blurEffectView) {
     self.blurEffectView.frame = self.bounds;
   }
+
+  // A `maskView` is not resized with the view it masks.
+  _blurEffectMaskView.frame = self.blurEffectView.bounds;
+  _fallbackMaskView.frame = self.reducedTransparencyFallbackView.bounds;
 
   if (self.blurEffectView && self.blurEffectView.superview == self) {
     NSInteger currentIndex = [self.subviews indexOfObject:self.blurEffectView];
@@ -260,14 +435,20 @@ Class<RCTComponentViewProtocol> BlurViewCls(void) { return BlurView.class; }
 - (void)setOverlayColor:(NSString *)overlayColor {
   if (overlayColor && ![self.overlayColor isEqual:overlayColor]) {
     _overlayColor = overlayColor;
-    [self updateBlurEffect];
+    [self setNeedsBlurEffectUpdate];
   }
 }
 
 - (void)setRadius:(NSNumber *)radius {
-  if (radius && ![self.radius isEqualToNumber:radius]) {
-    _radius = [BlurUtils clipRadius:radius];
-    [self updateBlurEffect];
+  if (!radius) {
+    return;
+  }
+
+  // Compare the clipped value: the stored radius is always clipped.
+  NSNumber *clippedRadius = [BlurUtils clipRadius:radius];
+  if (![self.radius isEqualToNumber:clippedRadius]) {
+    _radius = clippedRadius;
+    [self setNeedsBlurEffectUpdate];
   }
 }
 
@@ -277,7 +458,7 @@ Class<RCTComponentViewProtocol> BlurViewCls(void) { return BlurView.class; }
       ![self.reducedTransparencyFallbackColor
           isEqual:reducedTransparencyFallbackColor]) {
     _reducedTransparencyFallbackColor = reducedTransparencyFallbackColor;
-    [self updateFallbackView];
+    [self setNeedsFallbackViewUpdate];
   }
 }
 
