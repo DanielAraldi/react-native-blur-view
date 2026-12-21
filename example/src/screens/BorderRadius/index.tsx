@@ -6,7 +6,7 @@ import { THE_SHINING } from '../../assets';
 import { styles } from './styles';
 
 export function BorderRadius() {
-  const [borderRadius, setBorderRadius] = useState<number>(16);
+  const [borderRadius, setBorderRadius] = useState<number>(48);
   const targetRef = useRef<View | null>(null);
 
   return (

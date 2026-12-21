@@ -5,8 +5,10 @@ import type { RootStackParamList } from '../../@types';
 import { CaretRightIcon } from 'phosphor-react-native';
 import { HOME_OPTIONS } from '../../constants';
 import { styles } from './styles';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export function Home() {
+  const { bottom } = useSafeAreaInsets();
   const { colors } = useTheme();
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList, 'Home'>>();
@@ -15,7 +17,7 @@ export function Home() {
     <FlatList
       data={HOME_OPTIONS}
       keyExtractor={({ route }) => route}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content, { paddingBottom: bottom + 20 }]}
       contentInsetAdjustmentBehavior="automatic"
       renderItem={({ item }) => (
         <Pressable

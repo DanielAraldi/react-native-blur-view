@@ -8,11 +8,13 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import {
   Blur,
   BorderRadius,
+  BottomTabs,
   Gesture,
   Home,
   Modal,
   ProgressiveBlur,
   Reanimated,
+  Style,
   Types,
   Vibrancy,
 } from '../screens';
@@ -53,6 +55,12 @@ export function Routes() {
         <Stack.Screen name="Modal" component={Modal} />
         <Stack.Screen name="Reanimated" component={Reanimated} />
         <Stack.Screen name="Gesture" component={Gesture} />
+        <Stack.Screen name="Style" component={Style} />
+        <Stack.Screen
+          name="BottomTabs"
+          component={BottomTabs}
+          options={{ title: 'Bottom Tabs' }}
+        />
         <Stack.Screen name="Types" component={Types} />
       </Stack.Navigator>
     </NavigationContainer>

@@ -4004,6 +4004,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@react-navigation/bottom-tabs@npm:7.16.1":
+  version: 7.16.1
+  resolution: "@react-navigation/bottom-tabs@npm:7.16.1"
+  dependencies:
+    "@react-navigation/elements": ^2.9.18
+    color: ^4.2.3
+    sf-symbols-typescript: ^2.1.0
+  peerDependencies:
+    "@react-navigation/native": ^7.2.4
+    react: ">= 18.2.0"
+    react-native: "*"
+    react-native-safe-area-context: ">= 4.0.0"
+    react-native-screens: ">= 4.0.0"
+  checksum: 5a6462bf0dbb320ec6ef88f8a735e143d9e764d4aebcc30db6ce5ef6b655da4b61c38f1566ce7b8590903ba95e51daa047e16271aa9a9e6e23b7d0dba014ee1b
+  languageName: node
+  linkType: hard
+
 "@react-navigation/core@npm:^7.17.4":
   version: 7.17.4
   resolution: "@react-navigation/core@npm:7.17.4"
@@ -4039,6 +4056,26 @@ __metadata:
     "@react-native-masked-view/masked-view":
       optional: true
   checksum: fa2d39a6796e831a273e8ea3fdab1000fa61e60b8a4d39ad614cc2f5ce6ca82c908d82935547c31c494af5638bc5679774ac0baeffe2872576079542592ef4e7
+  languageName: node
+  linkType: hard
+
+"@react-navigation/elements@npm:^2.9.18":
+  version: 2.9.48
+  resolution: "@react-navigation/elements@npm:2.9.48"
+  dependencies:
+    color: ^4.2.3
+    use-latest-callback: ^0.2.4
+    use-sync-external-store: ^1.7.0
+  peerDependencies:
+    "@react-native-masked-view/masked-view": ">= 0.2.0"
+    "@react-navigation/native": ^7.5.4
+    react: ">= 18.2.0"
+    react-native: "*"
+    react-native-safe-area-context: ">= 4.0.0"
+  peerDependenciesMeta:
+    "@react-native-masked-view/masked-view":
+      optional: true
+  checksum: c6ffcdbc281212317a4f1c46698d58a1268b76f18053d8aa599779c625e3ca91bf7474bbce4a1dab2460132163ccdae69633c566858bfa16598132373419c111
   languageName: node
   linkType: hard
 
@@ -12024,6 +12061,7 @@ __metadata:
     "@react-native/jest-preset": 0.88.1
     "@react-native/metro-config": 0.88.1
     "@react-native/typescript-config": 0.88.1
+    "@react-navigation/bottom-tabs": 7.16.1
     "@react-navigation/native": ^7.2.4
     "@react-navigation/native-stack": ^7.15.0
     "@types/react": ^19.2.0
@@ -14083,6 +14121,15 @@ __metadata:
   peerDependencies:
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
   checksum: 61a62e910713adfaf91bdb72ff2cd30e5ba83687accaf3b6e75a903b45bf635f5722e3694af30d83a03e92cb533c0a5c699298d2fef639a03ffc86b469f4eee2
+  languageName: node
+  linkType: hard
+
+"use-sync-external-store@npm:^1.7.0":
+  version: 1.7.0
+  resolution: "use-sync-external-store@npm:1.7.0"
+  peerDependencies:
+    react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+  checksum: 55e36d54531a778ec8521123ced6cec974dae28585bf2544429245025e989b3d63822f61a1fadc537d10976c0042f54f66c28de8216c2cde0edcbbe8abdf972f
   languageName: node
   linkType: hard
 
