@@ -25,7 +25,10 @@ export interface BlurViewProps extends ViewProps {
   blurTarget?: RefObject<View | null>;
 
   /**
-   * @description Set the color type of the overlay.
+   * @description Set the color type of the overlay. The strength of the
+   * overlay also depends on `radius`: it's scaled by `radius / 100` on
+   * Android, and the whole effect is scaled the same way on iOS. At a low
+   * `radius`, the types look alike.
    *
    * @default 'light'
    *
@@ -35,7 +38,8 @@ export interface BlurViewProps extends ViewProps {
 
   /**
    * @description Set the blur radius. It accepts a number between `0` and
-   * `100`.
+   * `100`. It also scales the strength of the `type` overlay by
+   * `radius / 100`, so `0` removes the overlay.
    *
    * @default 20
    *
@@ -45,7 +49,7 @@ export interface BlurViewProps extends ViewProps {
 
   /**
    * @description Set the downscale factor for the blur effect. It accepts a
-   * number between `0` and `100`. The higher the value, the more blurred the
+   * number between `1` and `100`. The higher the value, the more blurred the
    * effect will be, but it may also impact performance.
    *
    * @default 6
